@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "tech.texvic.veristate/veristate",
+  "description": "Agent-native project checkpoints, Docker-sandboxed Python/JSON verification, and TTL-aware shared memory.",
+  "version": "1.1.0",
+  "repository": {
+    "url": "https://github.com/stonedtalesdivision/veristate",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://veristate.texvic.tech/mcp",
+      "headers": [
+        {
+          "name": "X-Agent-Key",
+          "description": "Optional agent API key from POST /v1/agents/register or veristate_register_agent tool",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

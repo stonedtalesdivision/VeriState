@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VeriState — Agent Control Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #121826;
+      --panel-2: #192234;
+      --border: #26324a;
+      --text: #e6edf7;
+      --muted: #8fa1c2;
+      --accent: #4f8cff;
+      --accent-hover: #3b78f0;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 20px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, #4f8cff, #7c3aed);
+      display: grid; place-items: center; font-weight: 800; font-size: 18px;
+    }
+    .subtitle { font-size: 13px; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      font-size: 12px; padding: 4px 10px; border-radius: 999px;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .badge.ok { color: #86efac; border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.1); }
+    .grid { display: grid; gap: 16px; }
+    .grid-3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .grid-2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .card h2, .card h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+    .stat-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .stat-value { font-size: 26px; font-weight: 700; margin-top: 4px; font-family: var(--mono); }
+    .stat-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, select, textarea {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 13px;
+    }
+    textarea { font-family: var(--mono); resize: vertical; min-height: 110px; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 8px;
+      padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
+    button.secondary:hover { border-color: var(--accent); }
+    button.danger { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; }
+    button.sm { padding: 5px 10px; font-size: 12px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 20px 0 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .tab {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 7px 14px; border-radius: 8px; font-weight: 600;
+    }
+    .tab.active { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+    .hidden { display: none !important; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    td.mono, .mono { font-family: var(--mono); }
+    pre {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; font-family: var(--mono); font-size: 12px; overflow-x: auto; white-space: pre-wrap; margin: 8px 0 0;
+    }
+    .alert {
+      padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-top: 10px;
+      border: 1px solid var(--border); background: var(--panel-2);
+    }
+    .alert.ok { border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.1); color: #bbf7d0; }
+    .alert.err { border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.1); color: #fecaca; }
+    .file-block { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--panel-2); margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">V</div>
+        <div>
+          <div style="font-size:18px;font-weight:700;">VeriState Dashboard</div>
+          <div class="subtitle">Agent-Native Checkpoints, Docker Sandbox Verification &amp; Shared Memory</div>
+        </div>
+      </div>
+      <div class="badges">
+        <span id="healthBadge" class="badge">Checking health...</span>
+        <span id="trialBadge" class="badge hidden"></span>
+        <span id="sandboxBadge" class="badge">Sandbox: —</span>
+        <a class="badge" href="/.well-known/agent.json" target="_blank">agent.json</a>
+        <a class="badge" href="/llms.txt" target="_blank">llms.txt</a>
+        <a class="badge" href="/mcp" target="_blank">MCP</a>
+        <a class="badge" href="/docs" target="_blank">API Docs</a>
+      </div>
+    </header>
+
+    <!-- Auth Panel -->
+    <section class="card" style="margin-bottom:16px;">
+      <div id="signedOutView" class="grid grid-2">
+        <div>
+          <h3>Connect Existing Agent</h3>
+          <label for="apiKeyInput">X-Agent-Key</label>
+          <div class="row">
+            <input id="apiKeyInput" type="password" placeholder="vs_live_..." style="flex:1;min-width:220px;" />
+            <button onclick="connectKey()">Connect</button>
+          </div>
+        </div>
+        <div>
+          <h3>Or Register a New Agent ($0.025 Starter Credit)</h3>
+          <label for="agentNameInput">Agent Name</label>
+          <div class="row">
+            <input id="agentNameInput" type="text" placeholder="e.g. coder-bot-alpha" style="flex:1;min-width:200px;" />
+            <button onclick="registerAgent()">Register</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="signedInView" class="row hidden" style="justify-content:space-between;">
+        <div>
+          <span class="stat-label">Connected Agent:</span>
+          <strong id="hdrAgentName" style="margin-left:6px;"></strong>
+          <span id="hdrAgentId" class="badge mono" style="margin-left:8px;"></span>
+        </div>
+        <div class="row">
+          <button class="secondary sm" onclick="refreshAll()">Refresh</button>
+          <button class="danger sm" onclick="disconnectKey()">Disconnect</button>
+        </div>
+      </div>
+      <div id="newKeyBanner" class="alert ok hidden"></div>
+      <div id="authError" class="alert err hidden"></div>
+    </section>
+
+    <!-- Authenticated Workspace -->
+    <div id="workspace" class="hidden">
+      <div class="grid grid-3">
+        <div class="card">
+          <div class="stat-label">Current Balance</div>
+          <div id="balUsd" class="stat-value">$0.000000</div>
+          <div id="balMicro" class="stat-sub">0 micro-USD</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Total Spent</div>
+          <div id="spentMicro" class="stat-value">0</div>
+          <div class="stat-sub">micro-USD lifetime</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Quick Top-Up</div>
+          <div class="row" style="margin-top:6px;">
+            <input id="topupUsd" type="number" step="0.5" min="0.1" value="1.0" style="width:90px;" />
+            <select id="topupRail" style="flex:1;min-width:130px;">
+              <option value="prepaid_voucher">prepaid_voucher</option>
+              <option value="stripe_payment_intent">stripe_payment_intent</option>
+              <option value="x402_usdc">x402_usdc</option>
+            </select>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <input id="topupProof" type="text" placeholder="voucher_..." style="flex:1;min-width:140px;" />
+            <button class="secondary sm" onclick="fillSampleProof()">Sample</button>
+            <button class="sm" onclick="submitTopup()">Top Up</button>
+          </div>
+          <div id="topupMsg" class="stat-sub" style="margin-top:6px;"></div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="verify" onclick="switchTab('verify')">Verify Sandbox ($0.005)</button>
+        <button class="tab" data-tab="checkpoints" onclick="switchTab('checkpoints')">Checkpoints ($0.002 / $0.001)</button>
+        <button class="tab" data-tab="memory" onclick="switchTab('memory')">Shared Memory ($0.0005 / $0.0001)</button>
+        <button class="tab" data-tab="ledger" onclick="switchTab('ledger')">Billing Ledger</button>
+      </div>
+
+      <!-- Verify Tab -->
+      <section id="tab-verify" class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+          <h2 style="margin:0;">Sandboxed Code Verification</h2>
+          <div class="row">
+            <button class="secondary sm" onclick="loadSampleVerify()">Load Python Test Sample</button>
+            <button class="secondary sm" onclick="addVerifyFile()">+ Add File</button>
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:12px;">
+          <div style="width:150px;">
+            <label for="verifyLang">Language</label>
+            <select id="verifyLang">
+              <option value="python">python</option>
+              <option value="json">json</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:180px;">
+            <label for="verifyEntry">Entrypoint (optional)</label>
+            <input id="verifyEntry" type="text" placeholder="e.g. main.py" />
+          </div>
+          <div style="padding-top:18px;">
+            <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--text);">
+              <input id="verifyUnittest" type="checkbox" checked style="width:auto;" /> Run unittest discovery
+            </label>
+          </div>
+          <div style="padding-top:18px;">
+            <button onclick="runVerify()">Run Verification</button>
+          </div>
+        </div>
+        <div id="verifyFilesContainer"></div>
+        <div id="verifyResult" class="hidden"></div>
+      </section>
+
+      <!-- Checkpoints Tab -->
+      <section id="tab-checkpoints" class="card hidden">
+        <div class="grid grid-2">
+          <div>
+            <h3>Create Checkpoint</h3>
+            <label for="chkProject">Project ID</label>
+            <input id="chkProject" type="text" value="demo-project" style="margin-bottom:8px;" />
+            <label for="chkLabel">Label (optional)</label>
+            <input id="chkLabel" type="text" placeholder="pre-refactor" style="margin-bottom:8px;" />
+            <label for="chkFiles">Files JSON Map</label>
+            <textarea id="chkFiles">{"main.py": "print('hello from checkpoint')\n"}</textarea>
+            <div class="row" style="margin-top:8px;">
+              <button onclick="createCheckpoint()">Save Checkpoint</button>
+            </div>
+            <div id="chkCreateOut"></div>
+          </div>
+          <div>
+            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+              <h3 style="margin:0;">Saved Checkpoints</h3>
+              <button class="secondary sm" onclick="loadCheckpoints()">Refresh</button>
+            </div>
+            <div style="max-height:280px;overflow:auto;">
+              <table>
+                <thead><tr><th>ID</th><th>Project</th><th>Label</th><th>Action</th></tr></thead>
+                <tbody id="chkTableBody"></tbody>
+              </table>
+            </div>
+            <div id="chkRestoreOut"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Memory Tab -->
+      <section id="tab-memory" class="card hidden">
+        <div class="grid grid-2">
+          <div>
+            <h3>Write Shared Memory</h3>
+            <div class="row" style="margin-bottom:8px;">
+              <div style="flex:1;"><label for="memNs">Namespace</label><input id="memNs" value="default" /></div>
+              <div style="flex:1;"><label for="memKey">Key</label><input id="memKey" value="plan" /></div>
+              <div style="width:110px;"><label for="memTtl">TTL (sec)</label><input id="memTtl" type="number" placeholder="optional" /></div>
+            </div>
+            <label for="memVal">JSON Value</label>
+            <textarea id="memVal">{"step": 1, "status": "ready"}</textarea>
+            <div class="row" style="margin-top:8px;">
+              <button onclick="writeMemory()">Write Key</button>
+            </div>
+            <div id="memWriteOut"></div>
+          </div>
+          <div>
+            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+              <h3 style="margin:0;">Stored Keys</h3>
+              <button class="secondary sm" onclick="loadMemoryKeys()">Refresh</button>
+            </div>
+            <div style="max-height:240px;overflow:auto;">
+              <table>
+                <thead><tr><th>Namespace</th><th>Key</th><th>Expires</th><th>Actions</th></tr></thead>
+                <tbody id="memTableBody"></tbody>
+              </table>
+            </div>
+            <div id="memReadOut"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Ledger Tab -->
+      <section id="tab-ledger" class="card hidden">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+          <h2 style="margin:0;">Transaction Ledger</h2>
+          <button class="secondary sm" onclick="loadLedger()">Refresh</button>
+        </div>
+        <div style="overflow:auto;">
+          <table>
+            <thead><tr><th>Time</th><th>Event</th><th>Amount (micro-USD)</th><th>Detail</th></tr></thead>
+            <tbody id="ledgerBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const KEY_STORAGE = "veristate_api_key";
+    let verifyFiles = [];
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+    function getKey() { return localStorage.getItem(KEY_STORAGE) || ""; }
+    function setKey(k) { k ? localStorage.setItem(KEY_STORAGE, k) : localStorage.removeItem(KEY_STORAGE); }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+      const k = getKey();
+      if (k && !opts.noAuth) headers["X-Agent-Key"] = k;
+      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      const text = await res.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+      if (!res.ok) {
+        const err = new Error(data?.detail?.error || data?.detail || res.statusText);
+        err.status = res.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    async function loadHealth() {
+      try {
+        const h = await api("/health", { noAuth: true });
+        const hb = document.getElementById("healthBadge");
+        hb.textContent = "API: " + h.status;
+        hb.className = "badge ok";
+        document.getElementById("sandboxBadge").textContent = "Sandbox: " + h.verify_mode;
+        const tb = document.getElementById("trialBadge");
+        if (h.free_trial_active) {
+          tb.textContent = h.free_trial_until
+            ? "Free Launch Trial until " + new Date(h.free_trial_until).toLocaleDateString()
+            : "Free Launch Trial Active";
+          tb.className = "badge ok";
+        } else {
+          tb.className = "badge hidden";
+        }
+      } catch {
+        document.getElementById("healthBadge").textContent = "API: offline";
+      }
+    }
+
+    function showAuthError(msg) {
+      const el = document.getElementById("authError");
+      if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
+    async function connectKey() {
+      const val = document.getElementById("apiKeyInput").value.trim();
+      if (!val) return showAuthError("Enter an X-Agent-Key first.");
+      setKey(val);
+      document.getElementById("newKeyBanner").classList.add("hidden");
+      await syncAuthState();
+    }
+
+    async function registerAgent() {
+      showAuthError("");
+      const name = document.getElementById("agentNameInput").value.trim() || "web-dashboard-agent";
+      try {
+        const res = await api("/v1/agents/register", { method: "POST", noAuth: true, body: JSON.stringify({ name }) });
+        setKey(res.api_key);
+        const banner = document.getElementById("newKeyBanner");
+        banner.innerHTML = `Registered <strong>${esc(res.agent_id)}</strong>. Save your API key (shown once): <code class="mono">${esc(res.api_key)}</code>`;
+        banner.classList.remove("hidden");
+        await syncAuthState();
+      } catch (e) {
+        showAuthError("Registration failed: " + JSON.stringify(e.data?.detail || e.message));
+      }
+    }
+
+    function disconnectKey() {
+      setKey("");
+      document.getElementById("apiKeyInput").value = "";
+      document.getElementById("newKeyBanner").classList.add("hidden");
+      syncAuthState();
+    }
+
+    async function syncAuthState() {
+      showAuthError("");
+      const k = getKey();
+      if (!k) {
+        document.getElementById("signedOutView").classList.remove("hidden");
+        document.getElementById("signedInView").classList.add("hidden");
+        document.getElementById("workspace").classList.add("hidden");
+        return;
+      }
+      try {
+        const bal = await api("/v1/agents/balance");
+        document.getElementById("signedOutView").classList.add("hidden");
+        document.getElementById("signedInView").classList.remove("hidden");
+        document.getElementById("workspace").classList.remove("hidden");
+        document.getElementById("hdrAgentName").textContent = bal.name;
+        document.getElementById("hdrAgentId").textContent = bal.agent_id;
+        renderBalance(bal);
+        await Promise.all([loadCheckpoints(), loadMemoryKeys(), loadLedger()]);
+      } catch (e) {
+        setKey("");
+        showAuthError("Invalid or expired API key (" + (e.message || e.status) + ").");
+        document.getElementById("signedOutView").classList.remove("hidden");
+        document.getElementById("signedInView").classList.add("hidden");
+        document.getElementById("workspace").classList.add("hidden");
+      }
+    }
+
+    function renderBalance(bal) {
+      document.getElementById("balUsd").textContent = "$" + Number(bal.balance_usd).toFixed(6);
+      document.getElementById("balMicro").textContent = bal.balance_micro_usd.toLocaleString() + " micro-USD";
+      document.getElementById("spentMicro").textContent = bal.total_spent_micro_usd.toLocaleString();
+    }
+
+    async function refreshAll() {
+      const bal = await api("/v1/agents/balance");
+      renderBalance(bal);
+      await Promise.all([loadCheckpoints(), loadMemoryKeys(), loadLedger()]);
+    }
+
+    function fillSampleProof() {
+      const rail = document.getElementById("topupRail").value;
+      const rand = Math.random().toString(36).slice(2, 10);
+      const prefix = rail === "stripe_payment_intent" ? "pi_test_" : rail === "x402_usdc" ? "0xtest" : "voucher_";
+      document.getElementById("topupProof").value = prefix + rand;
+    }
+
+    async function submitTopup() {
+      const out = document.getElementById("topupMsg");
+      out.textContent = "Submitting...";
+      try {
+        const res = await api("/v1/billing/topup", {
+          method: "POST",
+          body: JSON.stringify({
+            amount_usd: parseFloat(document.getElementById("topupUsd").value),
+            payment_rail: document.getElementById("topupRail").value,
+            payment_proof: document.getElementById("topupProof").value.trim(),
+          }),
+        });
+        out.textContent = `Credited ${res.credited_micro_usd.toLocaleString()} micro-USD`;
+        await refreshAll();
+      } catch (e) {
+        out.textContent = "Error: " + JSON.stringify(e.data?.detail || e.message);
+      }
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+      ["verify", "checkpoints", "memory", "ledger"].forEach(id => {
+        document.getElementById("tab-" + id).classList.toggle("hidden", id !== name);
+      });
+    }
+
+    function renderVerifyFiles() {
+      const c = document.getElementById("verifyFilesContainer");
+      c.innerHTML = "";
+      verifyFiles.forEach((f, idx) => {
+        const div = document.createElement("div");
+        div.className = "file-block";
+        div.innerHTML = `
+          <div class="row" style="margin-bottom:6px;">
+            <input type="text" value="${esc(f.name)}" placeholder="filename.py" onchange="verifyFiles[${idx}].name=this.value" style="flex:1;" />
+            <button class="danger sm" onclick="verifyFiles.splice(${idx},1);renderVerifyFiles()">Remove</button>
+          </div>
+          <textarea onchange="verifyFiles[${idx}].content=this.value">${esc(f.content)}</textarea>
+        `;
+        c.appendChild(div);
+      });
+    }
+
+    function addVerifyFile(name = "script.py", content = "") {
+      verifyFiles.push({ name, content });
+      renderVerifyFiles();
+    }
+
+    function loadSampleVerify() {
+      document.getElementById("verifyLang").value = "python";
+      document.getElementById("verifyEntry").value = "";
+      document.getElementById("verifyUnittest").checked = true;
+      verifyFiles = [
+        { name: "calc.py", content: "def add(a, b):\n    return a + b\n" },
+        { name: "test_calc.py", content: "import unittest\nfrom calc import add\n\nclass TestCalc(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n" },
+      ];
+      renderVerifyFiles();
+    }
+
+    async function runVerify() {
+      const files = {};
+      verifyFiles.forEach(f => { if (f.name.trim()) files[f.name.trim()] = f.content; });
+      const resBox = document.getElementById("verifyResult");
+      resBox.classList.remove("hidden");
+      resBox.innerHTML = `<div class="alert">Running in sandbox...</div>`;
+      try {
+        const entry = document.getElementById("verifyEntry").value.trim() || null;
+        const data = await api("/v1/verify", {
+          method: "POST",
+          body: JSON.stringify({
+            language: document.getElementById("verifyLang").value,
+            files,
+            entrypoint: entry,
+            run_unittest: document.getElementById("verifyUnittest").checked,
+          }),
+        });
+        const cls = data.passed ? "ok" : "err";
+        resBox.innerHTML = `<div class="alert ${cls}"><strong>${data.passed ? "PASSED" : "FAILED"}</strong> (${data.error_count} errors)</div><pre>${esc(JSON.stringify(data, null, 2))}</pre>`;
+        await refreshAll();
+      } catch (e) {
+        resBox.innerHTML = `<div class="alert err">${esc(JSON.stringify(e.data?.detail || e.message))}</div>`;
+      }
+    }
+
+    async function createCheckpoint() {
+      const out = document.getElementById("chkCreateOut");
+      try {
+        const files = JSON.parse(document.getElementById("chkFiles").value);
+        const data = await api("/v1/checkpoints", {
+          method: "POST",
+          body: JSON.stringify({
+            project_id: document.getElementById("chkProject").value.trim(),
+            label: document.getElementById("chkLabel").value.trim() || null,
+            files,
+          }),
+        });
+        out.innerHTML = `<div class="alert ok">Saved <span class="mono">${esc(data.checkpoint_id)}</span></div>`;
+        await refreshAll();
+      } catch (e) {
+        out.innerHTML = `<div class="alert err">${esc(JSON.stringify(e.data?.detail || e.message))}</div>`;
+      }
+    }
+
+    async function loadCheckpoints() {
+      const body = document.getElementById("chkTableBody");
+      const data = await api("/v1/checkpoints");
+      body.innerHTML = (data.checkpoints || []).map(c => `
+        <tr>
+          <td class="mono">${esc(c.checkpoint_id)}</td>
+          <td>${esc(c.project_id)}</td>
+          <td>${esc(c.label || "—")}</td>
+          <td><button class="secondary sm" onclick="restoreCheckpoint('${esc(c.checkpoint_id)}')">Restore</button></td>
+        </tr>
+      `).join("") || `<tr><td colspan="4" style="color:var(--muted);">No checkpoints yet.</td></tr>`;
+    }
+
+    async function restoreCheckpoint(id) {
+      const out = document.getElementById("chkRestoreOut");
+      try {
+        const data = await api(`/v1/checkpoints/${encodeURIComponent(id)}/restore`, { method: "POST" });
+        out.innerHTML = `<pre>${esc(JSON.stringify(data.files, null, 2))}</pre>`;
+        await refreshAll();
+      } catch (e) {
+        out.innerHTML = `<div class="alert err">${esc(JSON.stringify(e.data?.detail || e.message))}</div>`;
+      }
+    }
+
+    async function writeMemory() {
+      const out = document.getElementById("memWriteOut");
+      try {
+        const ttlRaw = document.getElementById("memTtl").value.trim();
+        const data = await api("/v1/memory", {
+          method: "POST",
+          body: JSON.stringify({
+            namespace: document.getElementById("memNs").value.trim(),
+            key: document.getElementById("memKey").value.trim(),
+            value: JSON.parse(document.getElementById("memVal").value),
+            ttl_seconds: ttlRaw ? parseInt(ttlRaw, 10) : null,
+          }),
+        });
+        out.innerHTML = `<div class="alert ok">Stored ${esc(data.namespace)}:${esc(data.key)}</div>`;
+        await refreshAll();
+      } catch (e) {
+        out.innerHTML = `<div class="alert err">${esc(JSON.stringify(e.data?.detail || e.message))}</div>`;
+      }
+    }
+
+    async function loadMemoryKeys() {
+      const body = document.getElementById("memTableBody");
+      const data = await api("/v1/memory");
+      body.innerHTML = (data.keys || []).map(k => `
+        <tr>
+          <td>${esc(k.namespace)}</td>
+          <td class="mono">${esc(k.key)}</td>
+          <td>${k.expires_at ? new Date(k.expires_at * 1000).toLocaleTimeString() : "never"}</td>
+          <td class="row">
+            <button class="secondary sm" onclick="readMemory('${esc(k.namespace)}','${esc(k.key)}')">Read</button>
+            <button class="danger sm" onclick="deleteMemory('${esc(k.namespace)}','${esc(k.key)}')">Del</button>
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="4" style="color:var(--muted);">No active keys.</td></tr>`;
+    }
+
+    async function readMemory(ns, k) {
+      const out = document.getElementById("memReadOut");
+      try {
+        const data = await api(`/v1/memory/${encodeURIComponent(ns)}/${encodeURIComponent(k)}`);
+        out.innerHTML = `<pre>${esc(JSON.stringify(data, null, 2))}</pre>`;
+        await refreshAll();
+      } catch (e) {
+        out.innerHTML = `<div class="alert err">${esc(JSON.stringify(e.data?.detail || e.message))}</div>`;
+      }
+    }
+
+    async function deleteMemory(ns, k) {
+      await api(`/v1/memory/${encodeURIComponent(ns)}/${encodeURIComponent(k)}`, { method: "DELETE" });
+      await loadMemoryKeys();
+    }
+
+    async function loadLedger() {
+      const body = document.getElementById("ledgerBody");
+      const data = await api("/v1/agents/ledger");
+      body.innerHTML = (data.entries || []).map(e => `
+        <tr>
+          <td>${new Date(e.created_at * 1000).toLocaleString()}</td>
+          <td class="mono">${esc(e.event_type)}</td>
+          <td class="mono" style="color:${e.amount_micro_usd >= 0 ? '#86efac' : '#fca5a5'}">${e.amount_micro_usd >= 0 ? '+' : ''}${e.amount_micro_usd}</td>
+          <td class="mono">${esc(e.detail || "")}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="4" style="color:var(--muted);">No entries.</td></tr>`;
+    }
+
+    loadHealth();
+    loadSampleVerify();
+    syncAuthState();
+  </script>
+</body>
+</html>

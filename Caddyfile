@@ -1,0 +1,11 @@
+{$VERISTATE_DOMAIN::80} {
+	encode gzip zstd
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	reverse_proxy veristate:8000
+}
