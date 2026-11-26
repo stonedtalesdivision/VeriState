@@ -409,6 +409,25 @@ class TestVeriStateAPI(unittest.TestCase):
         ver_payload = json.loads(ver_call.json()["result"]["content"][0]["text"])
         self.assertTrue(ver_payload["passed"])
 
+        # Verify stdio MCP entrypoint (used by Glama / local MCP clients)
+        stdio_in = "\n".join([
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        ]) + "\n"
+        proc = subprocess.run(
+            [__import__("sys").executable, "-m", "app.mcp_stdio"],
+            input=stdio_in,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "veristate")
+        self.assertGreaterEqual(len(lines[1]["result"]["tools"]), 7)
+
 
 if __name__ == "__main__":
     unittest.main()
