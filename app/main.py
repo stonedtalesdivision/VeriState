@@ -187,9 +187,15 @@ def dashboard():
     return HTMLResponse(_load_dashboard_html())
 
 
+def _public_base_url(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc)).split(",")[0].strip()
+    return f"{proto}://{host}".rstrip("/")
+
+
 @app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
 def llms_txt(request: Request):
-    base = str(request.base_url).rstrip("/")
+    base = _public_base_url(request)
     trial_line = (
         f"- **Launch Free Trial**: ACTIVE until `{get_free_trial_until()}` (all endpoints free, HTTP 402 waived)."
         if is_free_trial_active()
@@ -216,7 +222,7 @@ def llms_txt(request: Request):
 
 @app.get("/robots.txt", response_class=PlainTextResponse, include_in_schema=False)
 def robots_txt(request: Request):
-    base = str(request.base_url).rstrip("/")
+    base = _public_base_url(request)
     return (
         "User-agent: *\n"
         "Allow: /\n"
@@ -231,7 +237,7 @@ def robots_txt(request: Request):
 
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap_xml(request: Request):
-    base = str(request.base_url).rstrip("/")
+    base = _public_base_url(request)
     urls = ["/", "/dashboard", "/docs", "/llms.txt", "/.well-known/agent.json", "/mcp"]
     items = "".join(f"<url><loc>{base}{u}</loc></url>" for u in urls)
     xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
