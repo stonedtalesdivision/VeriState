@@ -21,15 +21,23 @@ python -m unittest discover -s tests -v
 ```
 
 ## Agent Discovery & MCP Integration
-- **Web Dashboard**: `/` or `/dashboard`
+- **Live Service & Dashboard**: `https://veristate.texvic.tech` (`/dashboard`)
 - **AI Crawler Summary**: `/llms.txt`, `/robots.txt`, `/sitemap.xml`
 - **Machine Manifest**: `/.well-known/agent.json`
-- **Remote MCP Server (Streamable HTTP)**: `POST /mcp` (metadata at `GET /mcp`, registry manifest in [server.json](server.json))
+- **Remote MCP Server (Streamable HTTP)**: `POST https://veristate.texvic.tech/mcp` (registry manifest in [server.json](server.json))
+
+### Connect in 10 Seconds
+- **Claude Code:**
+  ```bash
+  claude mcp add --transport http veristate https://veristate.texvic.tech/mcp
+  ```
+- **Cursor / Windsurf / MCP Clients:** see [examples/claude_cursor_mcp.json](examples/claude_cursor_mcp.json)
+- **OpenAI / LangGraph Tool Wrappers:** see [examples/openai_tools_agent.py](examples/openai_tools_agent.py) and [examples/langgraph_agent_tools.py](examples/langgraph_agent_tools.py)
 
 ## Python SDK
-Install directly from source or GitHub:
+Install directly from GitHub:
 ```bash
-pip install git+https://github.com/stonedtalesdivision/veristate.git
+pip install git+https://github.com/stonedtalesdivision/VeriState.git
 ```
 See [sdk/veristate_agent.py](sdk/veristate_agent.py) (`VeriStateClient`) for programmatic discovery, registration, checkpointing, verification, memory, and automatic `402` top-up retries.
 
