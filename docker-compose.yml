@@ -1,19 +1,43 @@
 services:
+  docker-proxy:
+    image: haproxy:lts-alpine
+    container_name: veristate-docker-proxy
+    restart: unless-stopped
+    user: "0:0"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./deploy/docker-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - sandbox_net
+
   veristate:
     build: .
     container_name: veristate-api
     restart: unless-stopped
+    depends_on:
+      - docker-proxy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - .env
     environment:
       VERISTATE_DB_PATH: /data/veristate.db
       VERISTATE_VERIFY_MODE: ${VERISTATE_VERIFY_MODE:-docker}
       VERISTATE_SANDBOX_IMAGE: ${VERISTATE_SANDBOX_IMAGE:-python:3.11-slim}
+      DOCKER_HOST: tcp://docker-proxy:2375
     ports:
       - "${VERISTATE_BIND_PORT:-127.0.0.1:8010}:8000"
     volumes:
       - veristate_data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - default
+      - sandbox_net
 
   caddy:
     image: caddy:2-alpine
@@ -33,6 +57,13 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      - default
+
+networks:
+  default:
+  sandbox_net:
+    internal: true
 
 volumes:
   veristate_data:

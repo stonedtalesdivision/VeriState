@@ -4,7 +4,7 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Copy only the Docker CLI binary so VeriState can spawn isolated verify containers via /var/run/docker.sock
+# Copy only the Docker CLI binary so VeriState can invoke sandbox runs via the restricted docker-proxy
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 COPY requirements.txt .
@@ -12,6 +12,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 COPY sdk/ ./sdk/
+
+RUN groupadd -g 10001 veristate \
+    && useradd -u 10001 -g 10001 -m -s /usr/sbin/nologin veristate \
+    && mkdir -p /data \
+    && chown -R 10001:10001 /app /data
+
+USER 10001:10001
 
 ENV VERISTATE_DB_PATH=/data/veristate.db \
     VERISTATE_VERIFY_MODE=docker \

@@ -488,6 +488,24 @@ class TestVeriStateAPI(unittest.TestCase):
             self.assertEqual(self.client.post("/v1/agents/register", headers=ip_headers, json={"name": "r3"}).status_code, 429)
         _RATE_BUCKETS.clear()
 
+        # MCP batch size cap (>10 items rejected)
+        big_batch = [{"jsonrpc": "2.0", "id": i, "method": "ping"} for i in range(11)]
+        batch_resp = self.client.post("/mcp", json=big_batch)
+        self.assertEqual(batch_resp.status_code, 400)
+
+        # VERISTATE_PUBLIC_URL pins canonical domain against X-Forwarded-Host spoofing
+        with patch.dict(os.environ, {"VERISTATE_PUBLIC_URL": "https://veristate.texvic.tech"}):
+            llms = self.client.get("/llms.txt", headers={"X-Forwarded-Host": "evil.example"})
+            self.assertEqual(llms.status_code, 200)
+            self.assertIn("https://veristate.texvic.tech/mcp", llms.text)
+            self.assertNotIn("evil.example", llms.text)
+
+        # Dashboard avoids inline JS string interpolation in onclick attributes
+        dash_html = self.client.get("/dashboard").text
+        self.assertNotIn("onclick=\"readMemory(", dash_html)
+        self.assertNotIn("onclick=\"restoreCheckpoint(", dash_html)
+        self.assertIn("data-action=\"read\"", dash_html)
+
 
 if __name__ == "__main__":
     unittest.main()

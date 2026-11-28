@@ -18,10 +18,12 @@ from pydantic import BaseModel, Field
 from app.billing import process_stripe_webhook, verify_and_credit_topup
 from app.config import (
     FREE_STARTER_CREDITS_MICRO_USD,
+    MAX_MCP_BATCH_SIZE,
     PRICING_MICRO_USD,
     allow_test_billing,
     get_admin_token,
     get_free_trial_until,
+    get_public_url,
     get_rate_limit_rpm,
     get_register_rate_limit_rpm,
     get_verify_rate_limit_rpm,
@@ -228,6 +230,9 @@ def dashboard():
 
 
 def _public_base_url(request: Request) -> str:
+    configured = get_public_url()
+    if configured:
+        return configured
     proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
     host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc)).split(",")[0].strip()
     return f"{proto}://{host}".rstrip("/")
@@ -324,9 +329,16 @@ async def mcp_rpc(
                 enforce_verify_rate_limit(request, header_key)
 
     if isinstance(body, list):
+        if len(body) > MAX_MCP_BATCH_SIZE:
+            return JSONResponse(
+                status_code=400,
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": f"Batch size exceeds limit ({MAX_MCP_BATCH_SIZE})"}},
+            )
         results = []
-        for item in body:
+        for idx, item in enumerate(body):
             if isinstance(item, dict):
+                if idx > 0:
+                    enforce_rate_limit(request, header_key)
                 _guard_mcp_item(item)
                 res = handle_mcp_rpc(item, header_key)
                 if res is not None:

@@ -551,10 +551,15 @@
           <td class="mono">${esc(c.checkpoint_id)}</td>
           <td>${esc(c.project_id)}</td>
           <td>${esc(c.label || "—")}</td>
-          <td><button class="secondary sm" onclick="restoreCheckpoint('${esc(c.checkpoint_id)}')">Restore</button></td>
+          <td><button class="secondary sm" data-action="restore" data-id="${esc(c.checkpoint_id)}">Restore</button></td>
         </tr>
       `).join("") || `<tr><td colspan="4" style="color:var(--muted);">No checkpoints yet.</td></tr>`;
     }
+
+    document.getElementById("chkTableBody").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-action='restore']");
+      if (btn) restoreCheckpoint(btn.dataset.id);
+    });
 
     async function restoreCheckpoint(id) {
       const out = document.getElementById("chkRestoreOut");
@@ -596,12 +601,19 @@
           <td class="mono">${esc(k.key)}</td>
           <td>${k.expires_at ? new Date(k.expires_at * 1000).toLocaleTimeString() : "never"}</td>
           <td class="row">
-            <button class="secondary sm" onclick="readMemory('${esc(k.namespace)}','${esc(k.key)}')">Read</button>
-            <button class="danger sm" onclick="deleteMemory('${esc(k.namespace)}','${esc(k.key)}')">Del</button>
+            <button class="secondary sm" data-action="read" data-ns="${esc(k.namespace)}" data-key="${esc(k.key)}">Read</button>
+            <button class="danger sm" data-action="delete" data-ns="${esc(k.namespace)}" data-key="${esc(k.key)}">Del</button>
           </td>
         </tr>
       `).join("") || `<tr><td colspan="4" style="color:var(--muted);">No active keys.</td></tr>`;
     }
+
+    document.getElementById("memTableBody").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-action]");
+      if (!btn) return;
+      if (btn.dataset.action === "read") readMemory(btn.dataset.ns, btn.dataset.key);
+      if (btn.dataset.action === "delete") deleteMemory(btn.dataset.ns, btn.dataset.key);
+    });
 
     async function readMemory(ns, k) {
       const out = document.getElementById("memReadOut");
