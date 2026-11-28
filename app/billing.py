@@ -19,7 +19,7 @@ RAIL_PREFIXES = {
 }
 
 
-def _verify_stripe_payment_intent(payment_proof: str, stripe_key: str) -> int:
+def _verify_stripe_payment_intent(payment_proof: str, stripe_key: str, agent_id: str) -> int:
     """Verify a Stripe PaymentIntent ID via Stripe API and return micro-USD amount."""
     if not payment_proof.startswith("pi_"):
         raise HTTPException(
@@ -44,6 +44,9 @@ def _verify_stripe_payment_intent(payment_proof: str, stripe_key: str) -> int:
             detail={"error": "stripe_payment_not_found", "status_code": resp.status_code},
         )
     intent = resp.json()
+    meta_agent = (intent.get("metadata") or {}).get("agent_id")
+    if meta_agent and meta_agent != agent_id:
+        raise HTTPException(status_code=403, detail={"error": "payment_intent_agent_mismatch"})
     if intent.get("status") != "succeeded":
         raise HTTPException(
             status_code=402,
@@ -88,7 +91,7 @@ def verify_and_credit_topup(
 
     stripe_key = get_stripe_secret_key()
     if stripe_key and payment_rail == "stripe_payment_intent":
-        credit_micro = _verify_stripe_payment_intent(payment_proof, stripe_key)
+        credit_micro = _verify_stripe_payment_intent(payment_proof, stripe_key, agent_id)
     elif not allow_test_billing():
         raise HTTPException(
             status_code=400,
@@ -153,6 +156,8 @@ def process_stripe_webhook(raw_body: bytes, sig_header: Optional[str]) -> dict:
         return {"status": "ignored", "event_type": event.get("type")}
 
     intent = event.get("data", {}).get("object", {})
+    if str(intent.get("currency", "usd")).lower() != "usd":
+        raise HTTPException(status_code=400, detail={"error": "unsupported_currency", "currency": intent.get("currency")})
     metadata = intent.get("metadata") or {}
     agent_id = metadata.get("agent_id")
     pi_id = intent.get("id")

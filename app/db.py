@@ -1,14 +1,24 @@
 """SQLite persistence, atomic micro-USD accounting, and traffic analytics."""
 
+import hashlib
+import json
 import os
+import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 
-from app.config import PRICING_MICRO_USD, get_db_path, is_free_trial_active
+from app.config import (
+    MAX_CHECKPOINTS_PER_AGENT,
+    MAX_MEMORY_KEYS_PER_AGENT,
+    MAX_MEMORY_VALUE_BYTES,
+    PRICING_MICRO_USD,
+    get_db_path,
+    is_free_trial_active,
+)
 
 
 @contextmanager
@@ -326,4 +336,84 @@ def get_traffic_analytics(days: int = 7) -> dict:
         "action_counts": action_counts,
         "by_path": [dict(r) for r in by_path],
         "top_user_agents": [dict(r) for r in top_user_agents],
+    }
+
+
+def save_checkpoint(agent_id: str, project_id: str, label: Optional[str], normalized_files: Dict[str, str]) -> dict:
+    with get_db() as conn:
+        cnt = conn.execute(
+            "SELECT COUNT(*) AS c FROM checkpoints WHERE agent_id = ?",
+            (agent_id,),
+        ).fetchone()["c"]
+    if cnt >= MAX_CHECKPOINTS_PER_AGENT:
+        raise HTTPException(
+            status_code=429,
+            detail={"error": "checkpoint_quota_exceeded", "max_checkpoints": MAX_CHECKPOINTS_PER_AGENT},
+        )
+
+    remaining = charge_agent(agent_id, "checkpoint_create", project_id)
+    serialized = json.dumps(normalized_files, sort_keys=True)
+    state_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
+    checkpoint_id = "chk_" + secrets.token_hex(6)
+
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO checkpoints (checkpoint_id, agent_id, project_id, label, state_hash, files_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (checkpoint_id, agent_id, project_id, label, state_hash, serialized, time.time()),
+        )
+
+    return {
+        "checkpoint_id": checkpoint_id,
+        "project_id": project_id,
+        "state_hash": state_hash,
+        "file_count": len(normalized_files),
+        "balance_micro_usd": remaining,
+    }
+
+
+def save_memory(agent_id: str, namespace: str, key: str, value: Any, ttl_seconds: Optional[int]) -> dict:
+    serialized = json.dumps(value)
+    if len(serialized.encode("utf-8")) > MAX_MEMORY_VALUE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail={"error": "memory_value_too_large", "max_bytes": MAX_MEMORY_VALUE_BYTES},
+        )
+
+    now = time.time()
+    with get_db() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM memory_kv WHERE agent_id = ? AND namespace = ? AND k = ?",
+            (agent_id, namespace, key),
+        ).fetchone()
+        if not exists:
+            active_cnt = conn.execute(
+                "SELECT COUNT(*) AS c FROM memory_kv WHERE agent_id = ? AND (expires_at IS NULL OR expires_at >= ?)",
+                (agent_id, now),
+            ).fetchone()["c"]
+            if active_cnt >= MAX_MEMORY_KEYS_PER_AGENT:
+                raise HTTPException(
+                    status_code=429,
+                    detail={"error": "memory_quota_exceeded", "max_keys": MAX_MEMORY_KEYS_PER_AGENT},
+                )
+
+    remaining = charge_agent(agent_id, "memory_write", f"{namespace}:{key}")
+    expires_at = now + ttl_seconds if ttl_seconds else None
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO memory_kv (agent_id, namespace, k, v_json, expires_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(agent_id, namespace, k)
+            DO UPDATE SET v_json = excluded.v_json, expires_at = excluded.expires_at, updated_at = excluded.updated_at
+            """,
+            (agent_id, namespace, key, serialized, expires_at, now),
+        )
+    return {
+        "status": "stored",
+        "namespace": namespace,
+        "key": key,
+        "balance_micro_usd": remaining,
     }

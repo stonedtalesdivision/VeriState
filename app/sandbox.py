@@ -40,17 +40,17 @@ exit_code = 0
 
 if cfg.get("entrypoint"):
     p = subprocess.run([sys.executable, cfg["entrypoint"]], env=env, capture_output=True, text=True)
-    outputs.append(p.stdout + p.stderr)
+    outputs.append((p.stdout + p.stderr)[-2048:])
     if p.returncode != 0:
         exit_code = p.returncode
 
 if cfg.get("run_unittest") and exit_code == 0:
     p = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "/workspace"], env=env, capture_output=True, text=True)
-    outputs.append(p.stdout + p.stderr)
+    outputs.append((p.stdout + p.stderr)[-2048:])
     if p.returncode != 0:
         exit_code = p.returncode
 
-combined = "\n".join(o for o in outputs if o).strip()
+combined = "\n".join(o for o in outputs if o).strip()[-1200:]
 if combined:
     sys.stdout.write(combined)
 sys.exit(exit_code)
@@ -108,10 +108,14 @@ def build_docker_command(container_name: str, image: str, cfg: Dict[str, Any]) -
         "none",
         "--memory",
         "128m",
+        "--memory-swap",
+        "128m",
         "--cpus",
         "0.5",
         "--pids-limit",
         "64",
+        "--ulimit",
+        "nofile=64:64",
         "--read-only",
         "--tmpfs",
         "/workspace:rw,nosuid,size=32m",

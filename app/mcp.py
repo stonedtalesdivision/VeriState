@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 
 from app.config import FREE_STARTER_CREDITS_MICRO_USD, get_free_trial_until, is_free_trial_active
-from app.db import charge_agent, get_db, init_db
+from app.db import charge_agent, get_db, init_db, save_checkpoint, save_memory
 from app.mcp_tools import MCP_PROTOCOL_VERSION, MCP_TOOLS
 from app.sandbox import validate_and_normalize_files, verify_files
 
@@ -84,25 +84,7 @@ def _execute_tool(name: str, args: Dict[str, Any], header_key: Optional[str]) ->
         if not project_id or not isinstance(files, dict):
             raise HTTPException(status_code=400, detail={"error": "invalid_checkpoint_args"})
         normalized = validate_and_normalize_files(files)
-        remaining = charge_agent(agent_id, "checkpoint_create", project_id)
-        serialized = json.dumps(normalized, sort_keys=True)
-        state_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
-        checkpoint_id = "chk_" + secrets.token_hex(6)
-        with get_db() as conn:
-            conn.execute(
-                """
-                INSERT INTO checkpoints (checkpoint_id, agent_id, project_id, label, state_hash, files_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (checkpoint_id, agent_id, project_id, args.get("label"), state_hash, serialized, time.time()),
-            )
-        return {
-            "checkpoint_id": checkpoint_id,
-            "project_id": project_id,
-            "state_hash": state_hash,
-            "file_count": len(normalized),
-            "balance_micro_usd": remaining,
-        }
+        return save_checkpoint(agent_id, project_id, args.get("label"), normalized)
 
     if name == "veristate_checkpoint_restore":
         checkpoint_id = str(args.get("checkpoint_id", "")).strip()
@@ -143,20 +125,7 @@ def _execute_tool(name: str, args: Dict[str, Any], header_key: Optional[str]) ->
         ttl = args.get("ttl_seconds")
         if not ns or not key or "value" not in args:
             raise HTTPException(status_code=400, detail={"error": "invalid_memory_args"})
-        remaining = charge_agent(agent_id, "memory_write", f"{ns}:{key}")
-        now = time.time()
-        expires_at = now + int(ttl) if ttl else None
-        with get_db() as conn:
-            conn.execute(
-                """
-                INSERT INTO memory_kv (agent_id, namespace, k, v_json, expires_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(agent_id, namespace, k)
-                DO UPDATE SET v_json = excluded.v_json, expires_at = excluded.expires_at, updated_at = excluded.updated_at
-                """,
-                (agent_id, ns, key, json.dumps(args["value"]), expires_at, now),
-            )
-        return {"status": "stored", "namespace": ns, "key": key, "balance_micro_usd": remaining}
+        return save_memory(agent_id, ns, key, args["value"], int(ttl) if ttl else None)
 
     if name == "veristate_memory_read":
         ns = str(args.get("namespace", "")).strip()

@@ -428,6 +428,66 @@ class TestVeriStateAPI(unittest.TestCase):
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "veristate")
         self.assertGreaterEqual(len(lines[1]["result"]["tools"]), 7)
 
+    def test_security_hardening_limits_and_billing_guards(self):
+        # HEAD / and HEAD /health should return 200 OK
+        self.assertEqual(self.client.head("/").status_code, 200)
+        self.assertEqual(self.client.head("/health").status_code, 200)
+
+        # Memory value size cap (64 KiB)
+        _, headers = self._register("sec-bot")
+        big_mem = self.client.post(
+            "/v1/memory",
+            headers=headers,
+            json={"namespace": "sec", "key": "huge", "value": "x" * 70_000},
+        )
+        self.assertEqual(big_mem.status_code, 413)
+
+        # Docker sandbox includes --memory-swap and --ulimit nofile
+        from app.sandbox import build_docker_command
+        cmd = build_docker_command("test_sec", "python:3.11-slim", {"run_unittest": False})
+        self.assertIn("--memory-swap", cmd)
+        self.assertIn("--ulimit", cmd)
+        self.assertIn("nofile=64:64", cmd)
+
+        # Stripe cross-agent PaymentIntent mismatch & non-USD webhook rejection
+        other_id, _ = self._register("other-bot")
+        mismatch_resp = MagicMock()
+        mismatch_resp.status_code = 200
+        mismatch_resp.json.return_value = {
+            "status": "succeeded",
+            "currency": "usd",
+            "amount_received": 500,
+            "metadata": {"agent_id": other_id},
+        }
+        with patch.dict(os.environ, {"STRIPE_SECRET_KEY": "sk_test_123", "STRIPE_WEBHOOK_SECRET": "whsec_test_123"}):
+            with patch("app.billing.httpx.get", return_value=mismatch_resp):
+                r_mis = self.client.post(
+                    "/v1/billing/topup",
+                    headers=headers,
+                    json={"amount_usd": 5.0, "payment_rail": "stripe_payment_intent", "payment_proof": "pi_other_1"},
+                )
+                self.assertEqual(r_mis.status_code, 403)
+
+            eur_event = {
+                "type": "payment_intent.succeeded",
+                "data": {"object": {"id": "pi_eur_1", "currency": "eur", "amount_received": 500, "metadata": {"agent_id": other_id}}},
+            }
+            body = json.dumps(eur_event).encode("utf-8")
+            ts = int(time.time())
+            sig = hmac.new(b"whsec_test_123", f"{ts}.".encode("utf-8") + body, hashlib.sha256).hexdigest()
+            r_eur = self.client.post("/v1/billing/stripe-webhook", content=body, headers={"Stripe-Signature": f"t={ts},v1={sig}"})
+            self.assertEqual(r_eur.status_code, 400)
+
+        # Dual IP + key rate limiting prevents key-rotation bypass from same IP
+        from app.main import _RATE_BUCKETS
+        _RATE_BUCKETS.clear()
+        with patch.dict(os.environ, {"VERISTATE_RATE_LIMIT_RPM": "5", "VERISTATE_REGISTER_RATE_LIMIT_RPM": "2"}):
+            ip_headers = {"X-Real-IP": "198.51.100.77"}
+            self.assertEqual(self.client.post("/v1/agents/register", headers=ip_headers, json={"name": "r1"}).status_code, 200)
+            self.assertEqual(self.client.post("/v1/agents/register", headers=ip_headers, json={"name": "r2"}).status_code, 200)
+            self.assertEqual(self.client.post("/v1/agents/register", headers=ip_headers, json={"name": "r3"}).status_code, 429)
+        _RATE_BUCKETS.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,9 +23,11 @@ from app.config import (
     get_admin_token,
     get_free_trial_until,
     get_rate_limit_rpm,
+    get_register_rate_limit_rpm,
+    get_verify_rate_limit_rpm,
     is_free_trial_active,
 )
-from app.db import charge_agent, get_db, get_traffic_analytics, init_db, record_traffic
+from app.db import charge_agent, get_db, get_traffic_analytics, init_db, record_traffic, save_checkpoint, save_memory
 from app.mcp import MCP_TOOLS, handle_mcp_rpc
 from app.sandbox import resolve_effective_verify_mode, validate_and_normalize_files, verify_files
 
@@ -66,26 +68,33 @@ async def traffic_logging_middleware(request: Request, call_next):
     start = time.perf_counter()
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - start) * 1000.0
-    agent_id = getattr(request.state, "agent_id", None)
-    record_traffic(
-        method=request.method,
-        path=request.url.path,
-        status_code=response.status_code,
-        latency_ms=elapsed_ms,
-        client_ip=_extract_client_ip(request),
-        user_agent=request.headers.get("user-agent", ""),
-        agent_id=agent_id,
+    client_ip = _extract_client_ip(request)
+    user_agent = request.headers.get("user-agent", "")
+    # Skip internal Docker HEALTHCHECK noise so analytics reflect real traffic.
+    is_internal_health = (
+        request.url.path == "/health"
+        and user_agent.startswith("Python-urllib")
+        and (client_ip.startswith("127.") or client_ip.startswith("172."))
     )
+    if not is_internal_health:
+        record_traffic(
+            method=request.method,
+            path=request.url.path,
+            status_code=response.status_code,
+            latency_ms=elapsed_ms,
+            client_ip=client_ip,
+            user_agent=user_agent,
+            agent_id=getattr(request.state, "agent_id", None),
+        )
     return response
 
 
-def enforce_rate_limit(request: Request, x_agent_key: Optional[str] = Header(default=None)) -> None:
-    limit = get_rate_limit_rpm()
-    if limit <= 0:
-        return
-    bucket_key = _hash_key(x_agent_key)[:16] if x_agent_key else _extract_client_ip(request)
-    now = time.time()
+def _check_bucket(bucket_key: str, limit: int, now: float) -> None:
     cutoff = now - 60.0
+    if len(_RATE_BUCKETS) > 1000:
+        stale = [k for k, dq in _RATE_BUCKETS.items() if not dq or dq[-1] < cutoff]
+        for k in stale:
+            del _RATE_BUCKETS[k]
     q = _RATE_BUCKETS[bucket_key]
     while q and q[0] < cutoff:
         q.popleft()
@@ -95,6 +104,37 @@ def enforce_rate_limit(request: Request, x_agent_key: Optional[str] = Header(def
             detail={"error": "rate_limit_exceeded", "limit_rpm": limit},
         )
     q.append(now)
+
+
+def check_rate_limit(
+    request: Request,
+    x_agent_key: Optional[str],
+    limit: int,
+    scope: str = "default",
+) -> None:
+    if limit <= 0:
+        return
+    now = time.time()
+    client_ip = _extract_client_ip(request)
+    _check_bucket(f"ip:{scope}:{client_ip}", limit, now)
+    if x_agent_key:
+        _check_bucket(f"key:{scope}:{_hash_key(x_agent_key)[:16]}", limit, now)
+
+
+def enforce_rate_limit(request: Request, x_agent_key: Optional[str] = Header(default=None)) -> None:
+    check_rate_limit(request, x_agent_key, get_rate_limit_rpm(), scope="default")
+
+
+def enforce_register_rate_limit(request: Request) -> None:
+    if get_rate_limit_rpm() <= 0:
+        return
+    check_rate_limit(request, None, get_register_rate_limit_rpm(), scope="register")
+
+
+def enforce_verify_rate_limit(request: Request, x_agent_key: Optional[str] = Header(default=None)) -> None:
+    if get_rate_limit_rpm() <= 0:
+        return
+    check_rate_limit(request, x_agent_key, get_verify_rate_limit_rpm(), scope="verify")
 
 
 def get_current_agent(
@@ -162,7 +202,7 @@ def _load_dashboard_html() -> str:
         return f.read()
 
 
-@app.get("/", include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def root(request: Request):
     accept = request.headers.get("accept", "")
     if "text/html" in accept and "application/json" not in accept.split(",")[0]:
@@ -275,8 +315,22 @@ async def mcp_rpc(
             content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
         )
 
+    def _guard_mcp_item(item: Dict[str, Any]) -> None:
+        if item.get("method") == "tools/call":
+            tool_name = (item.get("params") or {}).get("name")
+            if tool_name == "veristate_register_agent":
+                enforce_register_rate_limit(request)
+            elif tool_name == "veristate_verify":
+                enforce_verify_rate_limit(request, header_key)
+
     if isinstance(body, list):
-        results = [r for item in body if isinstance(item, dict) and (r := handle_mcp_rpc(item, header_key)) is not None]
+        results = []
+        for item in body:
+            if isinstance(item, dict):
+                _guard_mcp_item(item)
+                res = handle_mcp_rpc(item, header_key)
+                if res is not None:
+                    results.append(res)
         return Response(status_code=202) if not results else JSONResponse(results)
 
     if not isinstance(body, dict):
@@ -285,6 +339,7 @@ async def mcp_rpc(
             content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}},
         )
 
+    _guard_mcp_item(body)
     res = handle_mcp_rpc(body, header_key)
     if res is None:
         return Response(status_code=202)
@@ -338,7 +393,7 @@ def agent_discovery():
 
 
 @app.post("/v1/agents/register")
-def register_agent(request: Request, payload: RegisterRequest, _: None = Depends(enforce_rate_limit)):
+def register_agent(request: Request, payload: RegisterRequest, _: None = Depends(enforce_register_rate_limit)):
     init_db()
     agent_id = "agt_" + secrets.token_hex(6)
     raw_key = "vs_live_" + secrets.token_urlsafe(24)
@@ -429,27 +484,7 @@ async def stripe_webhook(
 @app.post("/v1/checkpoints")
 def create_checkpoint(payload: CheckpointRequest, agent: sqlite3.Row = Depends(get_current_agent)):
     normalized = validate_and_normalize_files(payload.files)
-    remaining = charge_agent(agent["agent_id"], "checkpoint_create", payload.project_id)
-    serialized = json.dumps(normalized, sort_keys=True)
-    state_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
-    checkpoint_id = "chk_" + secrets.token_hex(6)
-
-    with get_db() as conn:
-        conn.execute(
-            """
-            INSERT INTO checkpoints (checkpoint_id, agent_id, project_id, label, state_hash, files_json, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (checkpoint_id, agent["agent_id"], payload.project_id, payload.label, state_hash, serialized, time.time()),
-        )
-
-    return {
-        "checkpoint_id": checkpoint_id,
-        "project_id": payload.project_id,
-        "state_hash": state_hash,
-        "file_count": len(normalized),
-        "balance_micro_usd": remaining,
-    }
+    return save_checkpoint(agent["agent_id"], payload.project_id, payload.label, normalized)
 
 
 @app.get("/v1/checkpoints")
@@ -506,7 +541,11 @@ def restore_checkpoint(checkpoint_id: str, agent: sqlite3.Row = Depends(get_curr
 
 
 @app.post("/v1/verify")
-def verify_project(payload: VerifyRequest, agent: sqlite3.Row = Depends(get_current_agent)):
+def verify_project(
+    payload: VerifyRequest,
+    agent: sqlite3.Row = Depends(get_current_agent),
+    _: None = Depends(enforce_verify_rate_limit),
+):
     validate_and_normalize_files(payload.files)
     remaining = charge_agent(agent["agent_id"], "verify_run", payload.language)
     verdict = verify_files(
@@ -523,25 +562,7 @@ def verify_project(payload: VerifyRequest, agent: sqlite3.Row = Depends(get_curr
 
 @app.post("/v1/memory")
 def write_memory(payload: MemoryWriteRequest, agent: sqlite3.Row = Depends(get_current_agent)):
-    remaining = charge_agent(agent["agent_id"], "memory_write", f"{payload.namespace}:{payload.key}")
-    now = time.time()
-    expires_at = now + payload.ttl_seconds if payload.ttl_seconds else None
-    with get_db() as conn:
-        conn.execute(
-            """
-            INSERT INTO memory_kv (agent_id, namespace, k, v_json, expires_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(agent_id, namespace, k)
-            DO UPDATE SET v_json = excluded.v_json, expires_at = excluded.expires_at, updated_at = excluded.updated_at
-            """,
-            (agent["agent_id"], payload.namespace, payload.key, json.dumps(payload.value), expires_at, now),
-        )
-    return {
-        "status": "stored",
-        "namespace": payload.namespace,
-        "key": payload.key,
-        "balance_micro_usd": remaining,
-    }
+    return save_memory(agent["agent_id"], payload.namespace, payload.key, payload.value, payload.ttl_seconds)
 
 
 @app.get("/v1/memory")
@@ -617,7 +638,11 @@ def delete_memory(namespace: str, key: str, agent: sqlite3.Row = Depends(get_cur
 
 
 @app.get("/v1/admin/analytics", include_in_schema=False)
-def admin_analytics(days: int = 7, x_admin_token: Optional[str] = Header(default=None)):
+def admin_analytics(
+    days: int = 7,
+    x_admin_token: Optional[str] = Header(default=None),
+    _: None = Depends(enforce_rate_limit),
+):
     expected = get_admin_token()
     if not expected:
         raise HTTPException(status_code=503, detail={"error": "admin_token_not_configured"})
@@ -626,7 +651,7 @@ def admin_analytics(days: int = 7, x_admin_token: Optional[str] = Header(default
     return get_traffic_analytics(days=days)
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     with get_db() as conn:
         conn.execute("SELECT 1").fetchone()

@@ -16,6 +16,9 @@ PRICING_MICRO_USD = {
 FREE_STARTER_CREDITS_MICRO_USD = 25_000  # $0.025 starter credit
 MAX_FILES_PER_REQUEST = 100
 MAX_TOTAL_PAYLOAD_BYTES = 2 * 1024 * 1024  # 2 MiB
+MAX_MEMORY_VALUE_BYTES = 64 * 1024  # 64 KiB per key
+MAX_CHECKPOINTS_PER_AGENT = 500
+MAX_MEMORY_KEYS_PER_AGENT = 500
 
 
 def get_db_path() -> str:
@@ -52,6 +55,14 @@ def allow_test_billing() -> bool:
 
 def get_rate_limit_rpm() -> int:
     return int(os.environ.get("VERISTATE_RATE_LIMIT_RPM", "120"))
+
+
+def get_register_rate_limit_rpm() -> int:
+    return int(os.environ.get("VERISTATE_REGISTER_RATE_LIMIT_RPM", "10"))
+
+
+def get_verify_rate_limit_rpm() -> int:
+    return int(os.environ.get("VERISTATE_VERIFY_RATE_LIMIT_RPM", "20"))
 
 
 def get_admin_token() -> str:
