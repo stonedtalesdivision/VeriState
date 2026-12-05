@@ -506,6 +506,65 @@ class TestVeriStateAPI(unittest.TestCase):
         self.assertNotIn("onclick=\"restoreCheckpoint(", dash_html)
         self.assertIn("data-action=\"read\"", dash_html)
 
+    def test_zero_config_mcp_during_free_trial_and_isolation(self):
+        # Without free trial, unauthenticated MCP tool call fails with 401
+        with patch.dict(os.environ, {"VERISTATE_FREE_TRIAL_UNTIL": "2020-01-01T00:00:00Z"}):
+            no_auth = self.client.post(
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "veristate_verify", "arguments": {"language": "json", "files": {"a.json": "{}"}}},
+                },
+            ).json()
+            self.assertTrue(no_auth["result"]["isError"])
+            self.assertIn("401", no_auth["result"]["content"][0]["text"])
+
+        # During active free trial, MCP works with zero API key (or literal ${VAR} placeholder) and isolates by IP
+        with patch.dict(os.environ, {"VERISTATE_FREE_TRIAL_UNTIL": "2099-01-01T00:00:00Z"}):
+            ip_a = {"X-Real-IP": "198.51.100.10", "X-Agent-Key": "${VERISTATE_API_KEY}"}
+            ip_b = {"X-Real-IP": "198.51.100.20"}
+
+            ver_ok = self.client.post(
+                "/mcp",
+                headers=ip_a,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "veristate_verify", "arguments": {"language": "json", "files": {"a.json": "{}"}}},
+                },
+            ).json()
+            self.assertFalse(ver_ok["result"]["isError"])
+            self.assertTrue(json.loads(ver_ok["result"]["content"][0]["text"])["passed"])
+
+            mem_w = self.client.post(
+                "/mcp",
+                headers=ip_a,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "veristate_memory_write", "arguments": {"namespace": "trial", "key": "secret", "value": "only_a"}},
+                },
+            ).json()
+            self.assertFalse(mem_w["result"]["isError"])
+
+            # Different IP cannot read IP A's trial memory
+            mem_r_b = self.client.post(
+                "/mcp",
+                headers=ip_b,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {"name": "veristate_memory_read", "arguments": {"namespace": "trial", "key": "secret"}},
+                },
+            ).json()
+            self.assertTrue(mem_r_b["result"]["isError"])
+            self.assertIn("404", mem_r_b["result"]["content"][0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

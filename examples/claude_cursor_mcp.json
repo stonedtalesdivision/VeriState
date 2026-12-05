@@ -2,10 +2,7 @@
   "mcpServers": {
     "veristate": {
       "type": "http",
-      "url": "https://veristate.texvic.tech/mcp",
-      "headers": {
-        "X-Agent-Key": "${VERISTATE_API_KEY}"
-      }
+      "url": "https://veristate.texvic.tech/mcp"
     }
   }
 }

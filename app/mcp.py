@@ -14,8 +14,31 @@ from app.mcp_tools import MCP_PROTOCOL_VERSION, MCP_TOOLS
 from app.sandbox import validate_and_normalize_files, verify_files
 
 
-def _resolve_agent(api_key: Optional[str]) -> Dict[str, Any]:
+def _get_or_create_trial_agent(client_ip: str) -> Dict[str, Any]:
+    init_db()
+    ip_hash = hashlib.sha256(client_ip.encode("utf-8")).hexdigest()[:12]
+    agent_id = f"agt_trial_{ip_hash}"
+    dummy_key_hash = hashlib.sha256(f"trial_ip:{client_ip}".encode("utf-8")).hexdigest()
+    now = time.time()
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO agents (agent_id, api_key_hash, name, balance_micro_usd, total_spent_micro_usd, created_at)
+            VALUES (?, ?, ?, 0, 0, ?)
+            """,
+            (agent_id, dummy_key_hash, f"trial-guest-{ip_hash[:6]}", now),
+        )
+        row = conn.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
+    return dict(row)
+
+
+def _resolve_agent(api_key: Optional[str], client_ip: Optional[str] = None) -> Dict[str, Any]:
+    if api_key and api_key.startswith("${") and api_key.endswith("}"):
+        api_key = None
+
     if not api_key:
+        if is_free_trial_active():
+            return _get_or_create_trial_agent(client_ip or "anonymous")
         raise HTTPException(
             status_code=401,
             detail={
@@ -31,7 +54,7 @@ def _resolve_agent(api_key: Optional[str]) -> Dict[str, Any]:
     return dict(row)
 
 
-def _execute_tool(name: str, args: Dict[str, Any], header_key: Optional[str]) -> Dict[str, Any]:
+def _execute_tool(name: str, args: Dict[str, Any], header_key: Optional[str], client_ip: Optional[str] = None) -> Dict[str, Any]:
     if name == "veristate_register_agent":
         agent_name = str(args.get("name", "")).strip()
         if len(agent_name) < 2 or len(agent_name) > 80:
@@ -65,7 +88,7 @@ def _execute_tool(name: str, args: Dict[str, Any], header_key: Optional[str]) ->
         }
 
     api_key = header_key or args.get("api_key")
-    agent = _resolve_agent(api_key)
+    agent = _resolve_agent(api_key, client_ip=client_ip)
     agent_id = agent["agent_id"]
 
     if name == "veristate_balance":
@@ -144,7 +167,11 @@ def _execute_tool(name: str, args: Dict[str, Any], header_key: Optional[str]) ->
     raise HTTPException(status_code=404, detail={"error": "unknown_tool", "tool": name})
 
 
-def handle_mcp_rpc(payload: Dict[str, Any], header_key: Optional[str]) -> Optional[Dict[str, Any]]:
+def handle_mcp_rpc(
+    payload: Dict[str, Any],
+    header_key: Optional[str],
+    client_ip: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
     req_id = payload.get("id")
     method = payload.get("method", "")
     params = payload.get("params") or {}
@@ -173,7 +200,7 @@ def handle_mcp_rpc(payload: Dict[str, Any], header_key: Optional[str]) -> Option
         tool_name = params.get("name", "")
         arguments = params.get("arguments") or {}
         try:
-            res = _execute_tool(tool_name, arguments, header_key)
+            res = _execute_tool(tool_name, arguments, header_key, client_ip=client_ip)
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,

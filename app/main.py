@@ -255,9 +255,8 @@ def llms_txt(request: Request):
         f"- **OpenAPI Schema**: {base}/openapi.json\n"
         f"- **Interactive Docs / Dashboard**: {base}/docs | {base}/dashboard\n\n"
         "## Quick Onboarding\n"
-        f"1. Register programmatically: `POST {base}/v1/agents/register` with `{{\"name\": \"your-agent\"}}` -> returns `api_key` (`X-Agent-Key`).\n"
-        f"2. Or add via Claude Code CLI: `claude mcp add --transport http veristate {base}/mcp`\n"
-        f"3. Or connect any MCP client to `{base}/mcp` and call `veristate_register_agent`.\n\n"
+        f"1. **Zero-Config MCP (Free Trial)**: Add `claude mcp add --transport http veristate {base}/mcp` and call `veristate_verify` immediately with no API key required.\n"
+        f"2. **REST API**: Register at `POST {base}/v1/agents/register` with `{{\"name\": \"your-agent\"}}` -> returns `api_key` (`X-Agent-Key`).\n\n"
         "## Capabilities\n"
         "- `POST /v1/checkpoints` & `POST /v1/checkpoints/{id}/restore`: Content-addressed snapshots and rollback.\n"
         "- `POST /v1/verify`: Isolated Docker-sandboxed (`--network=none`, `--read-only`) Python/JSON syntax & `unittest` execution.\n"
@@ -328,6 +327,8 @@ async def mcp_rpc(
             elif tool_name == "veristate_verify":
                 enforce_verify_rate_limit(request, header_key)
 
+    client_ip = _extract_client_ip(request)
+
     if isinstance(body, list):
         if len(body) > MAX_MCP_BATCH_SIZE:
             return JSONResponse(
@@ -340,7 +341,7 @@ async def mcp_rpc(
                 if idx > 0:
                     enforce_rate_limit(request, header_key)
                 _guard_mcp_item(item)
-                res = handle_mcp_rpc(item, header_key)
+                res = handle_mcp_rpc(item, header_key, client_ip=client_ip)
                 if res is not None:
                     results.append(res)
         return Response(status_code=202) if not results else JSONResponse(results)
@@ -352,7 +353,7 @@ async def mcp_rpc(
         )
 
     _guard_mcp_item(body)
-    res = handle_mcp_rpc(body, header_key)
+    res = handle_mcp_rpc(body, header_key, client_ip=client_ip)
     if res is None:
         return Response(status_code=202)
     return JSONResponse(res)

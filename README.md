@@ -26,12 +26,12 @@ python -m unittest discover -s tests -v
 - **Machine Manifest**: `/.well-known/agent.json`
 - **Remote MCP Server (Streamable HTTP)**: `POST https://veristate.texvic.tech/mcp` (registry manifest in [server.json](server.json))
 
-### Connect in 10 Seconds
+### Connect in 10 Seconds (No API Key Needed During Free Trial)
 - **Claude Code:**
   ```bash
   claude mcp add --transport http veristate https://veristate.texvic.tech/mcp
   ```
-- **Cursor / Windsurf / MCP Clients:** see [examples/claude_cursor_mcp.json](examples/claude_cursor_mcp.json)
+- **Cursor / Windsurf / MCP Clients:** see [examples/claude_cursor_mcp.json](examples/claude_cursor_mcp.json) (`X-Agent-Key` is optional while the launch free trial is active).
 - **OpenAI / LangGraph Tool Wrappers:** see [examples/openai_tools_agent.py](examples/openai_tools_agent.py) and [examples/langgraph_agent_tools.py](examples/langgraph_agent_tools.py)
 
 ## Python SDK
