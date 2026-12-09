@@ -47,11 +47,16 @@ def get_stripe_webhook_secret() -> str:
 
 
 def allow_test_billing() -> bool:
-    explicit = os.environ.get("VERISTATE_ALLOW_TEST_BILLING")
-    if explicit is not None:
-        return explicit.strip().lower() in ("1", "true", "yes", "on")
-    # Default to test/voucher mode when no Stripe secret key is configured.
-    return not bool(get_stripe_secret_key())
+    """Whether unverified test/voucher top-ups are accepted.
+
+    Test billing credits whatever amount the client claims, with no payment
+    verification, so it is opt-in only: VERISTATE_ALLOW_TEST_BILLING must be
+    explicitly truthy. It is always off when a Stripe secret key is configured,
+    so a deployment that takes real payments can never accept unverified vouchers.
+    """
+    if get_stripe_secret_key():
+        return False
+    return os.environ.get("VERISTATE_ALLOW_TEST_BILLING", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def get_rate_limit_rpm() -> int:

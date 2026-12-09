@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 os.environ["VERISTATE_DB_PATH"] = os.path.join(tempfile.gettempdir(), "veristate_test.db")
 os.environ["VERISTATE_VERIFY_MODE"] = "subprocess"
 os.environ["VERISTATE_RATE_LIMIT_RPM"] = "0"
+# Test billing is opt-in; most tests top up with unverified vouchers, so enable it here.
+os.environ["VERISTATE_ALLOW_TEST_BILLING"] = "true"
 if os.path.exists(os.environ["VERISTATE_DB_PATH"]):
     os.remove(os.environ["VERISTATE_DB_PATH"])
 
@@ -185,6 +187,57 @@ class TestVeriStateAPI(unittest.TestCase):
         )
         self.assertEqual(replay.status_code, 409)
         self.assertEqual(replay.json()["detail"]["error"], "payment_proof_already_used")
+
+    def test_test_billing_is_opt_in_and_off_with_stripe_key(self):
+        _, headers = self._register("optin-bot")
+        voucher = {"amount_usd": 10000.0, "payment_rail": "prepaid_voucher", "payment_proof": "voucher_optin_1"}
+        usdc = {"amount_usd": 10000.0, "payment_rail": "x402_usdc", "payment_proof": "0xdeadbeef"}
+
+        # Unset flag: unverified vouchers and fake USDC proofs must be rejected.
+        with patch.dict(os.environ):
+            os.environ.pop("VERISTATE_ALLOW_TEST_BILLING", None)
+            os.environ.pop("STRIPE_SECRET_KEY", None)
+            for body in (voucher, usdc):
+                resp = self.client.post("/v1/billing/topup", headers=headers, json=body)
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual(resp.json()["detail"]["error"], "test_billing_disabled")
+            disc = self.client.get("/.well-known/agent.json").json()
+            self.assertFalse(disc["billing"]["test_billing_enabled"])
+
+        # Flag explicitly true but Stripe configured: still rejected.
+        with patch.dict(os.environ, {"VERISTATE_ALLOW_TEST_BILLING": "true", "STRIPE_SECRET_KEY": "sk_test_123"}):
+            for body in (voucher, usdc):
+                resp = self.client.post("/v1/billing/topup", headers=headers, json=body)
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual(resp.json()["detail"]["error"], "test_billing_disabled")
+
+        # Explicit opt-in without Stripe: accepted (local development).
+        with patch.dict(os.environ, {"VERISTATE_ALLOW_TEST_BILLING": "true"}):
+            os.environ.pop("STRIPE_SECRET_KEY", None)
+            ok = self.client.post(
+                "/v1/billing/topup",
+                headers=headers,
+                json={"amount_usd": 1.0, "payment_rail": "prepaid_voucher", "payment_proof": "voucher_optin_ok"},
+            )
+            self.assertEqual(ok.status_code, 200)
+
+    def test_allow_test_billing_matrix(self):
+        from app.config import allow_test_billing
+
+        cases = [
+            ({}, False),
+            ({"VERISTATE_ALLOW_TEST_BILLING": "false"}, False),
+            ({"VERISTATE_ALLOW_TEST_BILLING": "true"}, True),
+            ({"VERISTATE_ALLOW_TEST_BILLING": "1"}, True),
+            ({"STRIPE_SECRET_KEY": "sk_test_123"}, False),
+            ({"STRIPE_SECRET_KEY": "sk_test_123", "VERISTATE_ALLOW_TEST_BILLING": "true"}, False),
+        ]
+        for env, expected in cases:
+            with patch.dict(os.environ):
+                os.environ.pop("VERISTATE_ALLOW_TEST_BILLING", None)
+                os.environ.pop("STRIPE_SECRET_KEY", None)
+                os.environ.update(env)
+                self.assertEqual(allow_test_billing(), expected, env)
 
     def test_stripe_live_verification_and_webhook(self):
         agent_id, headers = self._register("stripe-bot")

@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import time
 from typing import Optional
 
@@ -11,6 +12,8 @@ from fastapi import HTTPException
 
 from app.config import allow_test_billing, get_stripe_secret_key, get_stripe_webhook_secret
 from app.db import credit_agent
+
+logger = logging.getLogger("veristate.billing")
 
 RAIL_PREFIXES = {
     "stripe_payment_intent": ("pi_", "ch_"),
@@ -97,11 +100,20 @@ def verify_and_credit_topup(
             status_code=400,
             detail={
                 "error": "test_billing_disabled",
-                "message": "Configure Stripe payment verification or enable VERISTATE_ALLOW_TEST_BILLING.",
+                "message": (
+                    "Only verified Stripe PaymentIntents are accepted. For local development only, set "
+                    "VERISTATE_ALLOW_TEST_BILLING=true (ignored whenever STRIPE_SECRET_KEY is set)."
+                ),
             },
         )
     else:
         credit_micro = int(round(amount_usd * 1_000_000))
+        logger.warning(
+            "TEST BILLING: credited %s micro-USD to agent %s via %s without payment verification",
+            credit_micro,
+            agent_id,
+            payment_rail,
+        )
 
     if credit_micro <= 0:
         raise HTTPException(status_code=400, detail={"error": "invalid_credit_amount"})

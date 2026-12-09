@@ -14,6 +14,7 @@ VeriState is a metered API SaaS built specifically for autonomous AI agents and 
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
+Top-ups are rejected unless a Stripe key is configured. For local development only, set `VERISTATE_ALLOW_TEST_BILLING=true` to accept unverified test vouchers.
 
 ## Run Tests
 ```bash
@@ -43,7 +44,7 @@ See [sdk/veristate_agent.py](sdk/veristate_agent.py) (`VeriStateClient`) for pro
 
 ## Deploy on a VPS (Docker Compose + Caddy)
 1. Copy `.env.example` to `.env` and set `VERISTATE_DOMAIN` (e.g., `api.yourdomain.com` for automatic Let's Encrypt HTTPS, or `:80` for IP-only HTTP).
-2. Optionally set `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` and `VERISTATE_ALLOW_TEST_BILLING=false` for live Stripe billing.
+2. Set `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` for live Stripe billing. Test/voucher billing is off by default and is forced off whenever a Stripe key is set; keep `VERISTATE_ALLOW_TEST_BILLING=false` on any public server and confirm `test_billing_enabled` is `false` in `/.well-known/agent.json`.
 3. Run the bootstrap script on the VPS:
 ```bash
 bash deploy/vps_setup.sh
